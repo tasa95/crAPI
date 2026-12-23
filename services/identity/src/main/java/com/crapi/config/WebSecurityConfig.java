@@ -43,8 +43,8 @@ public class WebSecurityConfig {
   @Autowired JwtAuthEntryPoint jwtUnauthorizedHandler;
 
   @Bean
-  public JwtAuthTokenFilter authenticationJwtTokenFilter() {
-    return new JwtAuthTokenFilter();
+  public GatewayIdentityFilter gatewayIdentityFilter() {
+    return new GatewayIdentityFilter();
   }
 
   @Bean
@@ -90,7 +90,7 @@ public class WebSecurityConfig {
                     .hasRole("ADMIN")
                     .anyRequest()
                     .authenticated())
-        .addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class)
+        .addFilterBefore(gatewayIdentityFilter(), UsernamePasswordAuthenticationFilter.class)
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .exceptionHandling(handling -> handling.authenticationEntryPoint(jwtUnauthorizedHandler));

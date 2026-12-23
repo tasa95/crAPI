@@ -34,14 +34,10 @@ interface RequestURLSType {
 }
 
 export const requestURLS: RequestURLSType = {
-  LOGIN: "api/auth/login",
-  UNLOCK: "api/auth/unlock",
+  // POC: login and logout by Keycloak through the gateway: the crAPI
+  // login, signup, forgot-password, OTP, unlock and token routes are removed.
   GET_USER: "api/v2/user/dashboard",
-  SIGNUP: "api/auth/signup",
   RESET_PASSWORD: "api/v2/user/reset-password",
-  FORGOT_PASSWORD: "api/auth/forget-password",
-  VERIFY_OTP: "api/auth/v3/check-otp",
-  LOGIN_TOKEN: "api/auth/v4.0/user/login-with-token",
   ADD_VEHICLE: "api/v2/vehicle/add_vehicle",
   GET_VEHICLES: "api/v2/vehicle/vehicles",
   RESEND_MAIL: "api/v2/vehicle/resend_email",
@@ -76,5 +72,6 @@ export const requestURLS: RequestURLSType = {
   GET_POST_BY_ID: "api/v2/community/posts/<postId>",
   ADD_COMMENT: "api/v2/community/posts/<postId>/comment",
   VALIDATE_COUPON: "api/v2/coupon/validate-coupon",
-  VALIDATE_TOKEN: "api/auth/verify",
+  // POC: user of the gateway session (Kong + Keycloak), no token
+  SESSION: "api/auth/session",
 };

@@ -14,36 +14,16 @@
 
 package com.crapi.model;
 
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
+/** Answer of GET /identity/api/auth/session: the user of the gateway session, never a token. */
 @Data
-public class SignUpForm {
-  private Long id;
-
-  @NotBlank
-  @Size(min = 3, max = 100)
+@NoArgsConstructor
+@AllArgsConstructor
+public class SessionResponse {
   private String name;
-
-  @NotBlank
-  @Size(min = 6, max = 100)
-  private String password;
-
-  @NotBlank
-  @Size(max = 100)
-  @Email
   private String email;
-
-  @NotBlank
-  @Size(max = 15)
-  private String number;
-
-  public SignUpForm(Long id, String name, String email, String number) {
-    this.id = id;
-    this.name = name;
-    this.email = email;
-    this.number = number;
-  }
+  private String role;
 }

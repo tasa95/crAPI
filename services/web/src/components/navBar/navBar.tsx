@@ -59,12 +59,16 @@ const Navbar: React.FC<NavbarProps> = (props) => {
   const { logOutUser, isLoggedIn, name, role, profilePicData } = props;
   const navigate = useNavigate();
 
+  // POC: the session is held by the gateway (Kong + Keycloak). Clear the
+  // local state, then end the gateway and Keycloak sessions with /logout.
   const logout = () => {
     logOutUser({
       callback: () => {
         localStorage.clear();
       },
     });
+    localStorage.clear();
+    window.location.assign("/logout");
   };
 
   const takeNavigationAction = (input: { key: string }) => {
@@ -153,12 +157,6 @@ const Navbar: React.FC<NavbarProps> = (props) => {
               }}
             >
               Login
-            </Button>
-            <Button
-              className="navbar-button"
-              onClick={() => navigate("/signup")}
-            >
-              Signup
             </Button>
           </Space>
         </>

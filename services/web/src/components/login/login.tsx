@@ -15,93 +15,36 @@
 
 import "./login.css";
 
-import { Button, Form, Input, Card } from "antd";
+import { Card, Spin } from "antd";
 import React from "react";
 
-import { UserOutlined } from "@ant-design/icons";
-import { EMAIL_VALIDATION } from "../../constants/constants";
-import { EMAIL_REQUIRED } from "../../constants/messages";
-import { useNavigate } from "react-router-dom";
-
 /**
- * Login component for users
+ * Login page. POC: there is no crAPI login form any more. The gateway (Kong +
+ * Keycloak) has authenticated the user before serving this page; the page only
+ * opens the crAPI session, or offers to log out on failure.
  */
 interface LoginProps {
   hasErrored?: boolean;
   errorMessage?: string;
-  onFinish: (values: any) => void;
 }
 
 const Login: React.FC<LoginProps> = ({
   hasErrored = false,
   errorMessage = "",
-  onFinish,
 }) => {
-  const navigate = useNavigate();
-  const handleForgotPasswordClick = () => {
-    navigate("/forgot-password");
-  };
-  const handleSignUpClick = () => {
-    navigate("/signup");
-  };
   return (
     <div className="container">
       <Card title="Login" bordered={false} className="form-card">
-        <Form
-          name="basic"
-          initialValues={{
-            remember: true,
-          }}
-          onFinish={onFinish}
-        >
-          <Form.Item
-            name="email"
-            rules={[
-              { required: true, message: EMAIL_REQUIRED },
-              {
-                pattern: EMAIL_VALIDATION,
-                message: EMAIL_REQUIRED,
-              },
-            ]}
-          >
-            <Input placeholder="Email" prefix={<UserOutlined />} />
-          </Form.Item>
-          <Form.Item
-            name="password"
-            rules={[
-              {
-                required: true,
-                message: "Please input your password!",
-              },
-            ]}
-          >
-            <Input.Password placeholder="Password" />
-          </Form.Item>
-          <Form.Item>
-            <div className="form-actions">
-              <button
-                className="alternative-style"
-                onClick={handleForgotPasswordClick}
-                type="button"
-              >
-                Forgot Password?
-              </button>
-              {hasErrored && (
-                <div className="error-message">{errorMessage}</div>
-              )}
-              <Button type="primary" htmlType="submit" className="form-button">
-                Login
-              </Button>
-              <button
-                className="alternative-style"
-                onClick={handleSignUpClick}
-                type="button"
-              >
-                Don't have an Account? SignUp
-              </button>
-            </div>
-          </Form.Item>
-        </Form>
+        {hasErrored ? (
+          <div className="form-actions">
+            <div className="error-message">{errorMessage}</div>
+            <a className="alternative-style" href="/logout">
+              Log out
+            </a>
+          </div>
+        ) : (
+          <Spin tip="Opening your session..." />
+        )}
       </Card>
     </div>
   );

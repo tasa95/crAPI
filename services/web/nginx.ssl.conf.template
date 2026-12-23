@@ -94,12 +94,6 @@ server {
     try_files $uri $uri/ =404;
   }
 
-  location /.well-known/jwks.json {
-    proxy_pass ${HTTP_PROTOCOL}://${IDENTITY_SERVICE}/identity/api/auth/jwks.json;
-    proxy_ssl_verify off;
-    proxy_ssl_trusted_certificate /app/certs/server.crt;
-  }
-
   location /mailhog/ {
     rewrite_by_lua_block {
       ngx.req.read_body()  -- explicitly read the req body
@@ -215,10 +209,6 @@ server {
 
   location /static {
     try_files $uri $uri/ =404;
-  }
-
-  location /.well-known/jwks.json {
-    proxy_pass ${HTTP_PROTOCOL}://${IDENTITY_SERVICE}/identity/api/auth/jwks.json;
   }
 
   location /mailhog/ {

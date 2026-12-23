@@ -15,14 +15,13 @@
 package com.crapi.config;
 
 import com.crapi.constant.UserMessage;
-import com.crapi.enums.EStatus;
 import com.crapi.service.Impl.UserDetailsServiceImpl;
+import com.crapi.service.UserRegistrationService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.text.ParseException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -31,38 +30,26 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-enum ApiType {
-  JWT,
-  APIKEY;
-}
-
+/**
+ * Authenticates the request with the identity set by the gateway ({@link GatewayIdentity}). There
+ * is no crAPI token any more (POC: login and logout by Keycloak through Kong). The crAPI account is
+ * created on the first request of a Keycloak user.
+ */
 @Slf4j
-public class JwtAuthTokenFilter extends OncePerRequestFilter {
-
-  @Autowired private JwtProvider tokenProvider;
+public class GatewayIdentityFilter extends OncePerRequestFilter {
 
   @Autowired private UserDetailsServiceImpl userDetailsService;
 
-  /**
-   * @param request
-   * @param response
-   * @param filterChain
-   * @throws ServletException
-   * @throws IOException
-   */
+  @Autowired private UserRegistrationService userRegistrationService;
+
   @Override
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
-
     try {
-      String username = getUserFromToken(request);
-      if (username != null && !username.equalsIgnoreCase(EStatus.INVALID.toString())) {
-        UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-        if (userDetails == null) {
-          log.error("User not found");
-          response.sendError(HttpServletResponse.SC_UNAUTHORIZED, UserMessage.INVALID_CREDENTIALS);
-        }
+      String email = getUserFromRequest(request);
+      if (email != null) {
+        UserDetails userDetails = userDetailsService.loadUserByUsername(email);
         if (userDetails.isAccountNonLocked()) {
           UsernamePasswordAuthenticationToken authentication =
               new UsernamePasswordAuthenticationToken(
@@ -73,64 +60,25 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
           log.error(UserMessage.ACCOUNT_LOCKED_MESSAGE);
           response.sendError(
               HttpServletResponse.SC_UNAUTHORIZED, UserMessage.ACCOUNT_LOCKED_MESSAGE);
+          return;
         }
       }
     } catch (Exception e) {
-      log.error("Can NOT set user authentication -> Message:%d", e);
+      log.error("Can NOT set user authentication -> Message: {}", e.getMessage());
     }
-
     filterChain.doFilter(request, response);
   }
 
   /**
-   * @param request
-   * @return key/token
+   * @return email of the gateway identity, after creating its crAPI account when missing; null
+   *     without a valid identity.
    */
-  public String getToken(HttpServletRequest request) {
-    String authHeader = request.getHeader("Authorization");
-
-    // checking token is there or not
-    if (authHeader != null && authHeader.length() > 7) {
-      return authHeader.substring(7);
+  public String getUserFromRequest(HttpServletRequest request) {
+    GatewayIdentity identity = GatewayIdentity.fromRequest(request);
+    if (identity == null) {
+      return null;
     }
-    return null;
-  }
-
-  /**
-   * @param request
-   * @return api type from HttpServletRequest
-   */
-  public ApiType getKeyType(HttpServletRequest request) {
-    String authHeader = request.getHeader("Authorization");
-    ApiType apiType = ApiType.JWT;
-    if (authHeader != null && authHeader.startsWith("ApiKey ")) {
-      apiType = ApiType.APIKEY;
-    }
-    return apiType;
-  }
-
-  /**
-   * @param request
-   * @return return username from HttpServletRequest if request have token we are returning username
-   *     from request token
-   */
-  public String getUserFromToken(HttpServletRequest request) throws ParseException {
-    ApiType apiType = getKeyType(request);
-    String token = getToken(request);
-    String username = null;
-    if (token != null) {
-      if (apiType == ApiType.APIKEY) {
-        log.debug("Token is api token");
-        username = tokenProvider.getUserNameFromJwtToken(token);
-      } else {
-        log.debug("Token is jwt token");
-        if (tokenProvider.validateJwtToken(token)) {
-          username = tokenProvider.getUserNameFromJwtToken(token);
-        }
-      }
-      // checking username from token
-      if (username != null) return username;
-    }
-    return EStatus.INVALID.toString();
+    userRegistrationService.provisionUser(identity);
+    return identity.getEmail();
   }
 }

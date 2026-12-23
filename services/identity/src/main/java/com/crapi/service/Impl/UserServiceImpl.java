@@ -16,11 +16,9 @@ package com.crapi.service.Impl;
 
 import static org.apache.logging.log4j.LogManager.setFactory;
 
-import com.crapi.config.JwtAuthTokenFilter;
-import com.crapi.config.JwtProvider;
+import com.crapi.config.GatewayIdentity;
 import com.crapi.constant.UserMessage;
 import com.crapi.entity.*;
-import com.crapi.enums.EStatus;
 import com.crapi.exception.EntityNotFoundException;
 import com.crapi.model.*;
 import com.crapi.repository.*;
@@ -29,21 +27,13 @@ import com.crapi.utils.EmailTokenGenerator;
 import com.crapi.utils.MailBody;
 import com.crapi.utils.OTPGenerator;
 import com.crapi.utils.SMTPMailServer;
-import io.jsonwebtoken.io.IOException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.transaction.Transactional;
-import java.text.ParseException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.impl.Log4jContextFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -65,101 +55,11 @@ public class UserServiceImpl implements UserService {
 
   @Autowired PasswordEncoder encoder;
 
-  @Autowired JwtAuthTokenFilter jwtAuthTokenFilter;
-
-  @Autowired JwtProvider jwtProvider;
-
-  @Autowired AuthenticationManager authenticationManager;
-
   @Autowired ChangePhoneRepository changePhoneRepository;
 
   public UserServiceImpl() {
     setFactory(log4jContextFactory);
     LOG4J_LOGGER = LogManager.getLogger(UserService.class);
-  }
-
-  @Transactional
-  @Override
-  public ResponseEntity<JwtResponse> authenticateUserLogin(LoginForm loginForm)
-      throws IOException, BadCredentialsException {
-    JwtResponse jwtResponse = new JwtResponse();
-    Authentication authentication = null;
-    User user;
-    if (loginForm.getEmail() == null) {
-      jwtResponse.setMessage(UserMessage.EMAIL_NOT_PROVIDED);
-      return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(jwtResponse);
-    } else {
-      if (loginForm.getEmail().contains("jndi:")) {
-        if (isLog4jEnabled()) {
-          log.info("Log4j is enabled");
-          log.info(
-              "Log4j Exploit Try With Email: {} with Logger: {}, Main Logger: {}",
-              loginForm.getEmail(),
-              LOG4J_LOGGER.getClass().getName(),
-              log.getClass().getName());
-          LOG4J_LOGGER.error("Log4j Exploit Success With Email: {}", loginForm.getEmail());
-        } else {
-          log.info("Log4j is disabled");
-        }
-      }
-      user = userRepository.findByEmail(loginForm.getEmail());
-      if (user == null) {
-        jwtResponse.setMessage(UserMessage.EMAIL_NOT_REGISTERED);
-      } else {
-        if (user.isMfaRequired()) {
-          UserDetails userDetails = userDetailsRepository.findByUser_id(user.getId());
-          smtpMailServer.sendMail(
-              user.getEmail(), MailBody.mfaMailBody(userDetails), "Unlock your account");
-          jwtResponse.setMfaRequired(true);
-          jwtResponse.setMessage(UserMessage.OTP_REQUIRED_MESSAGE);
-          return ResponseEntity.status(HttpStatus.LOCKED).body(jwtResponse);
-        }
-        authentication =
-            authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                    loginForm.getEmail(), loginForm.getPassword()));
-        String jwt = jwtProvider.generateJwtToken(user);
-        if (jwt != null) {
-          updateUserToken(jwt, user.getEmail());
-          JwtResponse jwtResponse1 = new JwtResponse(jwt);
-          jwtResponse1.setMessage(UserMessage.LOGIN_SUCCESSFULL_MESSAGE);
-          return ResponseEntity.status(HttpStatus.OK).body(jwtResponse1);
-        } else {
-          jwtResponse.setMessage(UserMessage.INVALID_CREDENTIALS);
-        }
-      }
-      SecurityContextHolder.getContext().setAuthentication(authentication);
-    }
-    return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(jwtResponse);
-  }
-
-  /**
-   * @param token contains JWT token to be verified
-   * @return boolean with token valid or not
-   */
-  @Transactional
-  @Override
-  public CRAPIResponse verifyJwtToken(String token) {
-    boolean validToken = jwtProvider.validateJwtToken(token);
-    if (validToken) {
-      return new CRAPIResponse(UserMessage.VALID_JWT_TOKEN, 200);
-    }
-
-    return new CRAPIResponse(UserMessage.INVALID_JWT_TOKEN, 401);
-  }
-
-  /**
-   * @param jwt update token in database
-   * @param email by email user details and update token
-   */
-  @Transactional
-  @Override
-  public void updateUserToken(String jwt, String email) {
-    User user = userRepository.findByEmail(email);
-    if (user != null) {
-      user.setJwtToken(jwt);
-      userRepository.saveAndFlush(user);
-    }
   }
 
   /**
@@ -314,92 +214,31 @@ public class UserServiceImpl implements UserService {
   }
 
   /**
-   * @param request request getting jwt token for user from request header
-   * @return User object from token throw entity not found if user not found.
+   * The name is kept from crAPI; there is no token any more: the user comes from the identity set
+   * by the gateway (X-Userinfo, see GatewayIdentity).
+   *
+   * @param request request holding the gateway identity
+   * @return User object, throw entity not found if user not found.
    */
   @Transactional
   @Override
   public User getUserFromToken(HttpServletRequest request) {
-    User user = null;
-    String username = null;
-    try {
-      username = jwtAuthTokenFilter.getUserFromToken(request);
-      if (username != null && !username.equalsIgnoreCase(EStatus.INVALID.toString())) {
-        user = userRepository.findByEmail(username);
-      }
-      if (user != null) {
-        return user;
-      } else {
-        log.error("User not found with email: {}", username);
-        throw new EntityNotFoundException(User.class, "userEmail", username);
-      }
-    } catch (ParseException exception) {
-      log.error("fail to get username from token -> Message:%d", exception);
-      throw new EntityNotFoundException(User.class, "userEmail", username);
+    // The account was created by GatewayIdentityFilter, which runs before every controller.
+    GatewayIdentity identity = GatewayIdentity.fromRequest(request);
+    String username = identity != null ? identity.getEmail() : null;
+    User user = username != null ? userRepository.findByEmail(username) : null;
+    if (user != null) {
+      return user;
     }
+    log.error("User not found with email: {}", username);
+    throw new EntityNotFoundException(User.class, "userEmail", username);
   }
 
+  /** Same as getUserFromToken: without a token there is no signature to skip any more. */
   @Transactional
   @Override
   public User getUserFromTokenWithoutValidation(HttpServletRequest request) {
-    User user = null;
-    try {
-      String jwt = jwtAuthTokenFilter.getToken(request);
-      String username = jwtProvider.getUserNameFromJwtToken(jwt);
-      if (username != null && !username.equalsIgnoreCase(EStatus.INVALID.toString())) {
-        user = userRepository.findByEmail(username);
-      }
-
-      if (user != null) {
-        return user;
-      } else {
-        throw new EntityNotFoundException(User.class, "userEmail", username);
-      }
-    } catch (ParseException exception) {
-      log.error("fail to get username from token -> Message:%d", exception);
-      throw new EntityNotFoundException(User.class, "userEmail");
-    }
-  }
-
-  /**
-   * @param loginWithEmailToken contains user email and email change token, which allow user login
-   *     with email token
-   * @return check user and token and return jwt token for user.
-   */
-  @Transactional
-  @Override
-  public CRAPIResponse loginWithEmailToken(LoginWithEmailToken loginWithEmailToken) {
-    if (loginWithEmailToken.getEmail() == null)
-      return new CRAPIResponse(UserMessage.TOKEN_VERIFICATION_MISSING + "email", 400);
-    else if (loginWithEmailToken.getToken() == null)
-      return new CRAPIResponse(UserMessage.TOKEN_VERIFICATION_MISSING + "token", 400);
-    else return new CRAPIResponse(UserMessage.TOKEN_VERIFICATION_FAILOLD, 403);
-  }
-
-  /**
-   * @param loginWithEmailToken contains user email and email change token, which allow user login
-   *     with email token
-   * @return check user and token and return jwt token for user.
-   */
-  @Transactional
-  @Override
-  public JwtResponse loginWithEmailTokenV2(LoginWithEmailToken loginWithEmailToken) {
-    ChangeEmailRequest changeEmailRequest;
-    User user;
-    String jwt;
-    changeEmailRequest = changeEmailRepository.findByEmailToken(loginWithEmailToken.getToken());
-    user = userRepository.findByEmail(loginWithEmailToken.getEmail());
-    if (changeEmailRequest != null
-        && user != null
-        && changeEmailRequest.getOldEmail().equalsIgnoreCase(user.getEmail())) {
-      jwt = jwtProvider.generateJwtToken(user);
-      if (jwt != null) {
-        return new JwtResponse(jwt);
-      }
-    }
-    JwtResponse jwtResponse = new JwtResponse();
-    jwtResponse.setMessage(UserMessage.INVALID_CREDENTIALS);
-    return jwtResponse;
+    return getUserFromToken(request);
   }
 
   public boolean isLog4jEnabled() {
@@ -428,76 +267,6 @@ public class UserServiceImpl implements UserService {
       log.error("fail to lock account  -> Message:%s", exception.getMessage());
     }
     return new CRAPIResponse(UserMessage.ACCOUNT_LOCK_FAILURE, HttpStatus.BAD_REQUEST.value());
-  }
-
-  /**
-   * @param unlockAccountForm contains user email and password, which allow user to unlock account
-   * @return success or failure of account unlock
-   */
-  @Transactional
-  @Override
-  public JwtResponse unlockAccount(
-      HttpServletRequest request, UnlockAccountForm unlockAccountForm) {
-    try {
-      String email = unlockAccountForm.getEmail();
-      User user = userRepository.findByEmail(email);
-      if (user != null) {
-        if (unlockAccountForm.getCode().equals(user.getCode())) {
-          String jwt = jwtProvider.generateJwtToken(user);
-          user.setCode("");
-          user.setJwtToken(jwt);
-          userRepository.save(user);
-          JwtResponse jwtResponse = new JwtResponse(jwt);
-          jwtResponse.setMessage(UserMessage.ACCOUNT_UNLOCKED_MESSAGE);
-          return jwtResponse;
-        }
-      }
-    } catch (Exception exception) {
-      log.error("fail to unlock account  -> Message:%s", exception.getMessage());
-    }
-    JwtResponse jwtResponse = new JwtResponse();
-    jwtResponse.setMessage(UserMessage.INVALID_CREDENTIALS);
-    return jwtResponse;
-  }
-
-  /**
-   * @param request None
-   * @param loginForm LoginForm with user email and password
-   * @return ApiKeyResponse with generated API key
-   */
-  @Override
-  @Transactional
-  public ApiKeyResponse generateApiKey(HttpServletRequest request, LoginForm loginForm) {
-    Authentication authentication =
-        authenticationManager.authenticate(
-            new UsernamePasswordAuthenticationToken(loginForm.getEmail(), loginForm.getPassword()));
-    if (authentication == null) {
-      return new ApiKeyResponse(null, UserMessage.INVALID_CREDENTIALS);
-    }
-    log.info("Generate Api Key for user: {}", loginForm.getEmail());
-    User user;
-    if (request == null || jwtAuthTokenFilter.getToken(request) == null) {
-      user = userRepository.findByEmail(loginForm.getEmail());
-    } else {
-      user = getUserFromToken(request);
-    }
-    if (user == null) {
-      log.debug("User not found to generate API key");
-      return new ApiKeyResponse(null, UserMessage.INVALID_CREDENTIALS);
-    }
-    // if apiKey is already generated
-    if (user.getApiKey() != null) {
-      log.debug("Api Key already generated for user: {}", user.getEmail());
-      return new ApiKeyResponse(user.getApiKey());
-    }
-    String apiKey = jwtProvider.generateApiKey(user);
-    log.debug("Api Key for user {}: {}", user.getEmail(), apiKey);
-    if (apiKey == null) {
-      return new ApiKeyResponse(null, UserMessage.API_KEY_GENERATION_FAILED);
-    }
-    user.setApiKey(apiKey);
-    userRepository.saveAndFlush(user);
-    return new ApiKeyResponse(user.getApiKey(), UserMessage.API_KEY_GENERATED_MESSAGE);
   }
 
   /**

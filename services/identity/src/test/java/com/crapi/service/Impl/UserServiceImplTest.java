@@ -14,10 +14,6 @@
 
 package com.crapi.service.Impl;
 
-import static org.mockito.Mockito.when;
-
-import com.crapi.config.JwtAuthTokenFilter;
-import com.crapi.config.JwtProvider;
 import com.crapi.constant.UserMessage;
 import com.crapi.entity.ChangeEmailRequest;
 import com.crapi.entity.ChangePhoneRequest;
@@ -26,15 +22,11 @@ import com.crapi.entity.User;
 import com.crapi.entity.UserDetails;
 import com.crapi.enums.ERole;
 import com.crapi.exception.EntityNotFoundException;
-import com.crapi.model.ApiKeyResponse;
 import com.crapi.model.CRAPIResponse;
 import com.crapi.model.ChangeEmailForm;
 import com.crapi.model.ChangePhoneForm;
 import com.crapi.model.DashboardResponse;
-import com.crapi.model.JwtResponse;
 import com.crapi.model.LoginForm;
-import com.crapi.model.LoginWithEmailToken;
-import com.crapi.model.SignUpForm;
 import com.crapi.repository.ChangeEmailRepository;
 import com.crapi.repository.ChangePhoneRepository;
 import com.crapi.repository.ProfileVideoRepository;
@@ -42,9 +34,6 @@ import com.crapi.repository.UserDetailsRepository;
 import com.crapi.repository.UserRepository;
 import com.crapi.service.VehicleService;
 import com.crapi.utils.SMTPMailServer;
-import java.io.UnsupportedEncodingException;
-import java.text.ParseException;
-import lombok.SneakyThrows;
 import org.apache.logging.log4j.core.Appender;
 import org.apache.logging.log4j.core.LogEvent;
 import org.junit.Test;
@@ -60,11 +49,7 @@ import org.mockito.junit.MockitoJUnitRunner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @RunWith(MockitoJUnitRunner.class)
@@ -75,9 +60,6 @@ public class UserServiceImplTest {
   @InjectMocks @Spy private UserServiceImpl userService;
   @Mock private PasswordEncoder encoder;
   @Mock private UserRepository userRepository;
-  @Mock private AuthenticationManager authenticationManager;
-  @Mock private JwtAuthTokenFilter jwtAuthTokenFilter;
-  @Mock private JwtProvider jwtProvider;
   @Mock private UserDetailsRepository userDetailsRepository;
   @Mock private VehicleService vehicleService;
   @Mock private SMTPMailServer smtpMailServer;
@@ -113,130 +95,22 @@ public class UserServiceImplTest {
   }
 
   @Test(expected = EntityNotFoundException.class)
-  public void testGetUserFromTokenThrowsExceptionWhenUserNotFound() throws ParseException {
-    Mockito.when(jwtAuthTokenFilter.getUserFromToken(Mockito.any())).thenReturn(null);
+  public void testGetUserFromTokenThrowsExceptionWhenUserNotFound() {
+    // no X-Userinfo header: no identity
     userService.getUserFromToken(getMockHttpRequest());
   }
 
-  @Test(expected = EntityNotFoundException.class)
-  @SneakyThrows
+  @Test
   public void testGetUserFromToken() {
     User user = getDummyUser();
-    try {
-      Mockito.when(jwtAuthTokenFilter.getUserFromToken(Mockito.any())).thenReturn(user.getEmail());
-    } catch (ParseException e) {
-      logger.error("Error in parsing token");
-    }
-    Assertions.assertEquals(userService.getUserFromToken(getMockHttpRequest()), user);
-    Mockito.when(userRepository.findByEmail(Mockito.any())).thenReturn(user);
-    Assertions.assertEquals(userService.getUserFromToken(getMockHttpRequest()), user);
-  }
-
-  @Test
-  public void testAuthenticateUserLogin() throws UnsupportedEncodingException {
-    LoginForm loginForm = getDummyLoginForm();
-    String sampleJwtToken = "sampleToken";
-    User user = getDummyUser();
-    Mockito.when(authenticationManager.authenticate(Mockito.any()))
-        .thenReturn(
-            new UsernamePasswordAuthenticationToken(loginForm.getEmail(), loginForm.getPassword()));
-    Mockito.when(jwtProvider.generateJwtToken(Mockito.any())).thenReturn(sampleJwtToken);
-    Mockito.when(userRepository.findByEmail(Mockito.anyString())).thenReturn(getDummyUser());
-    Mockito.when(userRepository.saveAndFlush(Mockito.any())).thenReturn(user);
-    ResponseEntity<JwtResponse> jwtResponse = userService.authenticateUserLogin(loginForm);
-    Assertions.assertEquals(jwtResponse.getBody().getToken(), sampleJwtToken);
-    Mockito.verify(userRepository, Mockito.times(1)).saveAndFlush(Mockito.any());
-  }
-
-  @Test
-  public void testAuthenticateUserApiKey() throws UnsupportedEncodingException {
-    LoginForm loginForm = getDummyLoginForm();
-    User user = getDummyUser();
-    user.setApiKey("sampleApiKey");
-    Authentication mockAuth = Mockito.mock(Authentication.class);
-    Mockito.when(authenticationManager.authenticate(Mockito.any(Authentication.class)))
-        .thenReturn(mockAuth);
-    Mockito.when(userRepository.findByEmail(Mockito.anyString())).thenReturn(user);
-    ApiKeyResponse jwtResponse = userService.generateApiKey(getMockHttpRequest(), loginForm);
-    Assertions.assertEquals(jwtResponse.getApiKey(), "sampleApiKey");
-  }
-
-  @Test
-  public void testAuthenticateUserLoginLog4J() throws UnsupportedEncodingException {
-    LoginForm loginForm = getDummyLoginFormByEmail("${jndi:ldap://127.0.0.1/a}");
-    String sampleJwtToken = "sampleToken";
-    User user = getDummyUser();
-    when(userService.isLog4jEnabled()).thenReturn(true);
-    // Mockito.when(authenticationManager.authenticate(Mockito.any()))
-    //    .thenReturn(
-    //        new UsernamePasswordAuthenticationToken(loginForm.getEmail(),
-    // loginForm.getPassword()));
-    Mockito.when(jwtProvider.generateJwtToken(Mockito.any())).thenReturn(sampleJwtToken);
-    Mockito.when(userRepository.findByEmail(Mockito.anyString())).thenReturn(getDummyUser());
-    Mockito.when(userRepository.saveAndFlush(Mockito.any())).thenReturn(user);
-    ResponseEntity<JwtResponse> jwtResponse = userService.authenticateUserLogin(loginForm);
-    Assertions.assertEquals(jwtResponse.getBody().getToken(), sampleJwtToken);
-    Mockito.verify(userRepository, Mockito.times(1)).saveAndFlush(Mockito.any());
-  }
-
-  @Test
-  @SneakyThrows
-  public void testAuthenticateUserLoginReturnInvalidCredentialsNoPassword()
-      throws UnsupportedEncodingException {
-
-    LoginForm loginForm = getDummyLoginFormWithoutPassword();
-
-    Assertions.assertEquals(
-        userService.authenticateUserLogin(loginForm).getBody().getMessage(),
-        UserMessage.EMAIL_NOT_REGISTERED);
-  }
-
-  @Test
-  @SneakyThrows
-  public void testAuthenticateUserLoginReturnInvalidCredentialsNoEmail()
-      throws UnsupportedEncodingException {
-
-    LoginForm loginForm = getDummyLoginFormByEmail(null);
-
-    Assertions.assertEquals(
-        userService.authenticateUserLogin(loginForm).getBody().getMessage(),
-        UserMessage.EMAIL_NOT_PROVIDED);
-  }
-
-  @Test
-  @SneakyThrows
-  public void testAuthenticateUserLoginInvalidEmail() throws UnsupportedEncodingException {
-    LoginForm loginForm = getDummyLoginForm();
-    Assertions.assertEquals(
-        userService.authenticateUserLogin(loginForm).getBody().getMessage(),
-        UserMessage.EMAIL_NOT_REGISTERED);
-  }
-
-  @Test
-  @SneakyThrows
-  public void testAuthenticateUserLoginReturnNullToken() throws UnsupportedEncodingException {
-    User user = getDummyUser();
-    LoginForm loginForm = getDummyLoginForm();
-    Mockito.when(authenticationManager.authenticate(Mockito.any()))
-        .thenReturn(
-            new UsernamePasswordAuthenticationToken(loginForm.getEmail(), loginForm.getPassword()));
     Mockito.when(userRepository.findByEmail(user.getEmail())).thenReturn(user);
-    Mockito.when(jwtProvider.generateJwtToken(Mockito.any())).thenReturn(null);
-    Assertions.assertEquals(
-        userService.authenticateUserLogin(loginForm).getBody().getMessage(),
-        UserMessage.INVALID_CREDENTIALS);
+    Assertions.assertEquals(userService.getUserFromToken(gatewayRequest(user.getEmail())), user);
   }
 
-  @Test
-  public void testUpdateUserToken() {
-    User user = getDummyUser();
-    String sampleJwt = "sampleToken";
-    Mockito.when(userRepository.findByEmail(user.getEmail())).thenReturn(user);
-    Mockito.when(userRepository.saveAndFlush(Mockito.any())).thenReturn(user);
-    userService.updateUserToken(sampleJwt, getDummyUser().getEmail());
-    Assertions.assertEquals(user.getJwtToken(), sampleJwt);
-    Mockito.verify(userRepository, Mockito.times(1)).saveAndFlush(Mockito.any());
-    Mockito.verify(userRepository, Mockito.times(1)).findByEmail(user.getEmail());
+  @Test(expected = EntityNotFoundException.class)
+  public void testGetUserFromTokenThrowsWhenNoCrapiAccount() {
+    Mockito.when(userRepository.findByEmail(Mockito.any())).thenReturn(null);
+    userService.getUserFromToken(gatewayRequest("nobody@example.com"));
   }
 
   @Test
@@ -436,86 +310,6 @@ public class UserServiceImplTest {
   }
 
   @Test
-  public void loginWithEmailTokenSuccessFull() {
-    ChangeEmailRequest changeEmailRequest = getDummyChangeEmailRequest();
-    LoginWithEmailToken loginWithEmailToken = getDummyLoginWithEmailToken();
-    User user = getDummyUser();
-    String generatedJwt = "dummyJwt";
-    changeEmailRequest.setOldEmail(user.getEmail());
-    Mockito.when(changeEmailRepository.findByEmailToken(loginWithEmailToken.getToken()))
-        .thenReturn(changeEmailRequest);
-    Mockito.when(userRepository.findByEmail(loginWithEmailToken.getEmail())).thenReturn(user);
-    Mockito.doReturn(generatedJwt).when(jwtProvider).generateJwtToken(Mockito.any(User.class));
-    Assertions.assertEquals(
-        userService.loginWithEmailTokenV2(loginWithEmailToken).getToken(), generatedJwt);
-  }
-
-  @Test
-  public void loginWithEmailTokenFailWhenChangeEmailRequestNotFound() {
-    ChangeEmailRequest changeEmailRequest = getDummyChangeEmailRequest();
-    LoginWithEmailToken loginWithEmailToken = getDummyLoginWithEmailToken();
-    User user = getDummyUser();
-    String expectedMessage = UserMessage.INVALID_CREDENTIALS;
-    String generatedJwt = "dummyJwt";
-    changeEmailRequest.setOldEmail(user.getEmail());
-    Mockito.when(changeEmailRepository.findByEmailToken(loginWithEmailToken.getToken()))
-        .thenReturn(null);
-    Mockito.when(userRepository.findByEmail(loginWithEmailToken.getEmail())).thenReturn(user);
-    JwtResponse jwtResponse = userService.loginWithEmailTokenV2(loginWithEmailToken);
-    Assertions.assertEquals(null, jwtResponse.getToken());
-    Assertions.assertEquals(expectedMessage, jwtResponse.getMessage());
-  }
-
-  @Test
-  public void loginWithEmailTokenFailsWhenUserNotFound() {
-    ChangeEmailRequest changeEmailRequest = getDummyChangeEmailRequest();
-    LoginWithEmailToken loginWithEmailToken = getDummyLoginWithEmailToken();
-    User user = getDummyUser();
-    String generatedJwt = "dummyJwt";
-    String expectedMessage = UserMessage.INVALID_CREDENTIALS;
-    changeEmailRequest.setOldEmail(user.getEmail());
-    Mockito.when(changeEmailRepository.findByEmailToken(loginWithEmailToken.getToken()))
-        .thenReturn(changeEmailRequest);
-    Mockito.when(userRepository.findByEmail(loginWithEmailToken.getEmail())).thenReturn(null);
-    JwtResponse jwtResponse = userService.loginWithEmailTokenV2(loginWithEmailToken);
-    Assertions.assertEquals(null, jwtResponse.getToken());
-    Assertions.assertEquals(expectedMessage, jwtResponse.getMessage());
-  }
-
-  @Test
-  public void loginWithEmailTokenFailWhenUserEmailNotEqualsChangeEmailRequestOldEmail() {
-    ChangeEmailRequest changeEmailRequest = getDummyChangeEmailRequest();
-    LoginWithEmailToken loginWithEmailToken = getDummyLoginWithEmailToken();
-    User user = getDummyUser();
-    String generatedJwt = "dummyJwt";
-    String expectedMessage = UserMessage.INVALID_CREDENTIALS;
-    changeEmailRequest.setOldEmail("non" + user.getEmail());
-    Mockito.when(changeEmailRepository.findByEmailToken(loginWithEmailToken.getToken()))
-        .thenReturn(changeEmailRequest);
-    Mockito.when(userRepository.findByEmail(loginWithEmailToken.getEmail())).thenReturn(user);
-    JwtResponse jwtResponse = userService.loginWithEmailTokenV2(loginWithEmailToken);
-    Assertions.assertEquals(null, jwtResponse.getToken());
-    Assertions.assertEquals(expectedMessage, jwtResponse.getMessage());
-  }
-
-  @Test
-  public void testJwtTokenVerifyWithValidToken() {
-    String dummyJwt = "dummyJwt";
-    Mockito.when(jwtProvider.validateJwtToken(Mockito.any())).thenReturn(true);
-    CRAPIResponse crapiResponse = userService.verifyJwtToken(dummyJwt);
-    Assertions.assertEquals(200, crapiResponse.getStatus());
-    Assertions.assertEquals(UserMessage.VALID_JWT_TOKEN, crapiResponse.getMessage());
-  }
-
-  @Test
-  public void testJwtTokenVerifyWithInvalidToken() {
-    String dummyJwt = "dummyJwt";
-    CRAPIResponse crapiResponse = userService.verifyJwtToken(dummyJwt);
-    Assertions.assertEquals(401, crapiResponse.getStatus());
-    Assertions.assertEquals(UserMessage.INVALID_JWT_TOKEN, crapiResponse.getMessage());
-  }
-
-  @Test
   public void changePhoneRequestSuccess() {
     ChangePhoneForm changePhoneForm = getDummyChangePhoneForm();
     User user = getDummyUser();
@@ -644,13 +438,6 @@ public class UserServiceImplTest {
     Assertions.assertEquals(HttpStatus.FORBIDDEN.value(), crapiResponse.getStatus());
   }
 
-  private LoginWithEmailToken getDummyLoginWithEmailToken() {
-    LoginWithEmailToken loginWithEmailToken = new LoginWithEmailToken();
-    loginWithEmailToken.setEmail("user@email.com");
-    loginWithEmailToken.setToken("dummyToken");
-    return loginWithEmailToken;
-  }
-
   private ChangeEmailRequest getDummyChangeEmailRequest() {
     ChangeEmailRequest changeEmailRequest = new ChangeEmailRequest();
     changeEmailRequest.setEmailToken("dummy token");
@@ -678,12 +465,6 @@ public class UserServiceImplTest {
     profileVideo.setId(1l);
     profileVideo.setVideo(new byte[] {1, 0, 1});
     return profileVideo;
-  }
-
-  private SignUpForm getDummySignUpForm() {
-    SignUpForm signUpForm = new SignUpForm(1l, "Name", "email@example.com", "9999999");
-    signUpForm.setPassword("myPass");
-    return signUpForm;
   }
 
   private UserDetails getDummyUserDetails() {
@@ -723,6 +504,17 @@ public class UserServiceImplTest {
     loginForm.setNumber("9798789212");
     loginForm.setEmail("email@example.com");
     return loginForm;
+  }
+
+  /** Request carrying the identity the gateway sets (X-Userinfo). */
+  private MockHttpServletRequest gatewayRequest(String email) {
+    String json = "{\"sub\":\"s1\",\"email\":\"" + email + "\",\"email_verified\":true}";
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.addHeader(
+        "X-Userinfo",
+        java.util.Base64.getEncoder()
+            .encodeToString(json.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    return request;
   }
 
   private MockHttpServletRequest getMockHttpRequest() {

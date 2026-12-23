@@ -13,14 +13,16 @@
  * limitations under the License.
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { connect } from "react-redux";
 import PropTypes from "prop-types";
 import Login from "../../components/login/login";
 import { logInUserAction } from "../../actions/userActions";
 import responseTypes from "../../constants/responseTypes";
+import roleTypes from "../../constants/roleTypes";
 import { useNavigate } from "react-router-dom";
 
+// POC: opens the crAPI session from the gateway session (Keycloak), no form.
 const LoginContainer = (props) => {
   const navigate = useNavigate();
   const { logInUser } = props;
@@ -28,29 +30,24 @@ const LoginContainer = (props) => {
   const [hasErrored, setHasErrored] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const callback = (res, data) => {
-    if (res === responseTypes.SUCCESS) {
-      navigate("/dashboard");
-    }
-    if (res === responseTypes.REDIRECT) {
-      navigate(data);
-    } else {
-      setHasErrored(true);
-      setErrorMessage(data);
-    }
-  };
+  useEffect(() => {
+    logInUser({
+      callback: (res, data) => {
+        if (res === responseTypes.SUCCESS) {
+          navigate(
+            data === roleTypes.ROLE_MECHANIC
+              ? "/mechanic-dashboard"
+              : "/dashboard",
+          );
+        } else {
+          setHasErrored(true);
+          setErrorMessage(data);
+        }
+      },
+    });
+  }, [logInUser, navigate]);
 
-  const onFinish = (values) => {
-    logInUser({ ...values, callback });
-  };
-
-  return (
-    <Login
-      hasErrored={hasErrored}
-      errorMessage={errorMessage}
-      onFinish={onFinish}
-    />
-  );
+  return <Login hasErrored={hasErrored} errorMessage={errorMessage} />;
 };
 
 const mapDispatchToProps = {

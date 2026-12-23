@@ -14,6 +14,7 @@
 
 package com.crapi.service.Impl;
 
+import com.crapi.config.GatewayIdentity;
 import com.crapi.constant.UserMessage;
 import com.crapi.entity.*;
 import com.crapi.enums.ERole;
@@ -26,6 +27,11 @@ import com.crapi.service.VehicleService;
 import com.crapi.utils.MailBody;
 import com.crapi.utils.SMTPMailServer;
 import jakarta.transaction.Transactional;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -66,59 +72,60 @@ public class UserRegistrationServiceImpl implements UserRegistrationService {
   }
 
   /**
-   * @param signUpRequest contains user email,number,name and password
-   * @return boolean if user get saved in Database return true else false
+   * Creates the crAPI account of a gateway (Keycloak) user on its first request, as the former
+   * signup did: user ROLE_USER, user details, vehicle and welcome email (MailHog). The phone number
+   * is derived from the Keycloak `sub`; the password is random and never used (there is no crAPI
+   * login any more).
+   *
+   * @param identity identity set by the gateway
+   * @return the crAPI user of this email, created when missing
    */
   @Transactional
   @Override
-  public CRAPIResponse registerUser(SignUpForm signUpRequest) {
-    User user;
-    UserDetails userDetails;
-    VehicleDetails vehicleDetails;
-    // Check Number in database
-    if (userRepository.existsByNumber(signUpRequest.getNumber())) {
-      return new CRAPIResponse(
-          UserMessage.NUMBER_ALREADY_REGISTERED + signUpRequest.getNumber(), 403);
+  public synchronized User provisionUser(GatewayIdentity identity) {
+    User user = userRepository.findByEmail(identity.getEmail());
+    if (user != null) {
+      return user;
     }
-    // check Number in database
-    if (userRepository.existsByEmail(signUpRequest.getEmail())) {
-      return new CRAPIResponse(
-          UserMessage.EMAIL_ALREADY_REGISTERED + signUpRequest.getEmail(), 403);
-    }
-    // Register new user in Database
     user =
         new User(
-            signUpRequest.getEmail(),
-            signUpRequest.getNumber(),
-            encoder.encode(signUpRequest.getPassword()),
+            identity.getEmail(),
+            phoneNumber(identity.getSub()),
+            encoder.encode(UUID.randomUUID().toString()),
             ERole.ROLE_USER);
     user = userRepository.save(user);
-    if (user != null) {
-      log.info("User registered successful with userId {}", user.getId());
-      // Creating User Details for same user
-      userDetails = createUserDetails(signUpRequest.getName(), user);
-      if (userDetails != null) {
-        userDetailsRepository.save(userDetails);
-        log.info("User Details Created successful with userId {}", userDetails.getId());
-      }
-
-      // Creating User Vehicle
-      vehicleDetails = vehicleService.createVehicle();
-      if (vehicleDetails != null) {
-        smtpMailServer.sendMail(
-            user.getEmail(),
-            MailBody.signupMailBody(
-                vehicleDetails,
-                (userDetails != null && userDetails.getName() != null
-                    ? userDetails.getName()
-                    : "")),
-            "Welcome to crAPI");
-        return new CRAPIResponse(UserMessage.SIGN_UP_SUCCESS_MESSAGE, 200);
-      }
-      throw new EntityNotFoundException(
-          VehicleDetails.class, UserMessage.ERROR, signUpRequest.getName());
+    log.info("User provisioned from the gateway identity, userId {}", user.getId());
+    UserDetails userDetails = createUserDetails(identity.getName(), user);
+    if (userDetails != null) {
+      userDetailsRepository.save(userDetails);
     }
-    log.info("User registration failed {}", signUpRequest.getEmail());
-    return new CRAPIResponse(UserMessage.SIGN_UP_FAILED + signUpRequest.getEmail(), 400);
+    VehicleDetails vehicleDetails = vehicleService.createVehicle();
+    if (vehicleDetails == null) {
+      throw new EntityNotFoundException(
+          VehicleDetails.class, UserMessage.ERROR, identity.getName());
+    }
+    smtpMailServer.sendMail(
+        user.getEmail(),
+        MailBody.signupMailBody(vehicleDetails, identity.getName()),
+        "Welcome to crAPI");
+    return user;
+  }
+
+  /** 10 digits derived from the `sub`, the next free one on a collision. */
+  private String phoneNumber(String sub) {
+    long n;
+    try {
+      byte[] h = MessageDigest.getInstance("SHA-256").digest(sub.getBytes(StandardCharsets.UTF_8));
+      n = Math.floorMod(ByteBuffer.wrap(h).getLong(), 9_000_000_000L);
+    } catch (NoSuchAlgorithmException e) {
+      n = Math.floorMod((long) sub.hashCode(), 9_000_000_000L);
+    }
+    for (int i = 0; i < 1000; i++) {
+      String number = Long.toString(1_000_000_000L + Math.floorMod(n + i, 9_000_000_000L));
+      if (!userRepository.existsByNumber(number)) {
+        return number;
+      }
+    }
+    throw new IllegalStateException("no free phone number");
   }
 }

@@ -20,36 +20,11 @@ interface ActionPayload {
   [key: string]: any;
 }
 
-interface LoginPayload extends ActionPayload {
-  email: string;
-  password: string;
-}
-
-interface UnlockPayload extends ActionPayload {
-  email: string;
-  code: string;
-}
-
-interface UnlockRedirectPayload extends ActionPayload {
-  email: string;
-  message: string;
-}
-
-interface SignUpPayload extends ActionPayload {
-  name: string;
-  email: string;
-  number: string;
-  password: string;
-}
+// POC: no credentials, the gateway (Kong + Keycloak) has authenticated the user.
+type LoginPayload = ActionPayload;
 
 interface AccessTokenPayload {
   accessToken: string;
-}
-
-interface VerifyOTPPayload extends ActionPayload {
-  otp: string;
-  email: string;
-  password: string;
 }
 
 interface VerifyPhoneChangeOTPPayload extends ActionPayload {
@@ -64,47 +39,10 @@ interface ResetPasswordPayload extends ActionPayload {
   password: string;
 }
 
-export const logInUserAction = ({
-  email,
-  password,
-  callback,
-}: LoginPayload) => {
+export const logInUserAction = ({ callback }: LoginPayload) => {
   return {
     type: actionTypes.LOG_IN,
-    payload: { email, password, callback },
-  };
-};
-
-export const unlockUserAction = ({ email, code, callback }: UnlockPayload) => {
-  console.log("unlockUserAction", email, code, callback);
-  return {
-    type: actionTypes.UNLOCK_USER,
-    payload: { email, code, callback },
-  };
-};
-
-export const unlockRedirectUserAction = ({
-  email,
-  message,
-  callback,
-}: UnlockRedirectPayload) => {
-  console.log("unlockRedirectUserAction", email, message, callback);
-  return {
-    type: actionTypes.UNLOCK_USER_REDIRECT,
-    payload: { email, message, callback },
-  };
-};
-
-export const signUpUserAction = ({
-  name,
-  email,
-  number,
-  password,
-  callback,
-}: SignUpPayload) => {
-  return {
-    type: actionTypes.SIGN_UP,
-    payload: { name, email, number, password, callback },
+    payload: { callback },
   };
 };
 
@@ -129,25 +67,6 @@ export const validateAccessTokenAction = ({
 export const invalidSessionAction = () => {
   return {
     type: actionTypes.INVALID_SESSION,
-  };
-};
-
-export const forgotPasswordAction = ({ email, callback }: LoginPayload) => {
-  return {
-    type: actionTypes.FORGOT_PASSWORD,
-    payload: { email, callback },
-  };
-};
-
-export const verifyOTPAction = ({
-  otp,
-  email,
-  password,
-  callback,
-}: VerifyOTPPayload) => {
-  return {
-    type: actionTypes.VERIFY_OTP,
-    payload: { otp, email, password, callback },
   };
 };
 

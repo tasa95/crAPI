@@ -14,10 +14,7 @@
 
 package com.crapi.controller;
 
-import com.crapi.config.JwtProvider;
 import com.crapi.model.*;
-import com.crapi.service.OtpService;
-import com.crapi.service.UserRegistrationService;
 import com.crapi.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.UnsupportedEncodingException;
@@ -34,12 +31,6 @@ import org.springframework.web.bind.annotation.*;
 public class ManagementControlller {
   @Autowired UserService userService;
 
-  @Autowired UserRegistrationService userRegistrationService;
-
-  @Autowired OtpService otpService;
-
-  @Autowired JwtProvider jwtProvider;
-
   /**
    * @param lockAccountForm contains code to unlock the account
    * @param request getting jwt token for user from request header
@@ -50,14 +41,6 @@ public class ManagementControlller {
       @RequestBody LockAccountForm lockAccountForm, HttpServletRequest request)
       throws UnsupportedEncodingException {
     CRAPIResponse response = userService.lockAccount(request, lockAccountForm);
-    return ResponseEntity.status(HttpStatus.OK).body(response);
-  }
-
-  @PostMapping("/user/apikey")
-  public ResponseEntity<ApiKeyResponse> generateApiKey(
-      @RequestBody LoginForm loginForm, HttpServletRequest request)
-      throws UnsupportedEncodingException {
-    ApiKeyResponse response = userService.generateApiKey(request, loginForm);
     return ResponseEntity.status(HttpStatus.OK).body(response);
   }
 }

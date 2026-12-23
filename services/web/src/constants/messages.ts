@@ -84,6 +84,8 @@ export const INVALID_COUPON_CODE: string = "Invalid Coupon Code";
 export const COUPON_APPLIED: string = "Coupon applied";
 export const COUPON_NOT_APPLIED: string = "Could not validate coupon";
 export const INVALID_CREDS: string = "Invalid Username or Password";
+export const SESSION_FAILED: string =
+  "Could not open the crAPI session. Log out and log in again.";
 export const INVALID_CODE_CREDS: string = "Invalid Email or Code";
 export const SIGN_UP_SUCCESS: string = "User Registered Successfully!";
 export const SIGN_UP_FAILED: string = "Could not sign up";

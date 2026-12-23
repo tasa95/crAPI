@@ -1,9 +1,6 @@
 # github.com/badoux/checkmail v0.0.0-20200623144435-f9f80cb795fa
 ## explicit; go 1.14
 github.com/badoux/checkmail
-# github.com/dgrijalva/jwt-go v3.2.0+incompatible
-## explicit
-github.com/dgrijalva/jwt-go
 # github.com/go-stack/stack v1.8.0
 ## explicit
 github.com/go-stack/stack

@@ -17,12 +17,6 @@ import { APIService, requestURLS } from "../constants/APIConstant";
 import actionTypes from "../constants/actionTypes";
 import responseTypes from "../constants/responseTypes";
 import {
-  INVALID_CREDS,
-  INVALID_CODE_CREDS,
-  SIGN_UP_SUCCESS,
-  SIGN_UP_FAILED,
-  OTP_SENT,
-  OTP_NOT_SENT,
   OTP_VERIFIED,
   OTP_NOT_VERIFIED,
   PASSWORD_CHANGED,
@@ -30,8 +24,14 @@ import {
   TOKEN_NOT_SENT,
   EMAIL_CHANGED,
   EMAIL_NOT_CHANGED,
+  SESSION_FAILED,
 } from "../constants/messages";
 import MyAction from "../types/action";
+
+// Placeholder kept in the state instead of a token (there is none: the
+// gateway holds the session). The Authorization headers the sagas still send
+// are removed by the gateway.
+const GATEWAY_SESSION = "gateway-session";
 
 interface Response {
   ok: boolean;
@@ -40,30 +40,22 @@ interface Response {
 }
 
 /**
- * Validate the access token
- - The payload object
- * @payload {string} payload.accessToken - The access token to validate
+ * Check the gateway session (POC: Kong + Keycloak hold the session, crAPI
+ * has no token any more). An invalid session clears the local state.
  */
 export function* validateAccessToken(
   action: MyAction,
 ): Generator<any, void, any> {
-  console.log("validateAccessToken invoked fn", action);
-  const { accessToken } = action.payload;
   let receivedResponse: Partial<Response> = {};
   try {
     yield put({ type: actionTypes.FETCHING_DATA });
-    const postUrl = APIService.IDENTITY_SERVICE + requestURLS.VALIDATE_TOKEN;
-    const headers = {
-      "Content-Type": "application/json",
-    };
-    const responseJSON = yield fetch(postUrl, {
-      headers,
-      method: "POST",
-      body: JSON.stringify({ token: accessToken }),
-    }).then((response: Response) => {
-      receivedResponse = response;
-      return response.json();
-    });
+    const getUrl = APIService.IDENTITY_SERVICE + requestURLS.SESSION;
+    const responseJSON = yield fetch(getUrl, { method: "GET" }).then(
+      (response: Response) => {
+        receivedResponse = response;
+        return response.json();
+      },
+    );
 
     yield put({ type: actionTypes.FETCHED_DATA, payload: responseJSON });
     if (!receivedResponse.ok) {
@@ -78,259 +70,46 @@ export function* validateAccessToken(
 }
 
 /**
- * Request for login
-
- * @payload {string} payload.email - User email
- * @payload {string} payload.password - User password
+ * Login through the gateway session: Keycloak has authenticated the user
+ * before this page was served. GET session creates the crAPI account on the
+ * first visit; no token is returned, the browser only holds the gateway
+ * session cookie.
  * @payload {Function} payload.callback - Callback method
  */
 export function* logIn(action: MyAction): Generator<any, void, any> {
-  const { email, password, callback } = action.payload;
+  const { callback } = action.payload;
   let receivedResponse: Partial<Response> = {};
   try {
     yield put({ type: actionTypes.FETCHING_DATA });
 
-    const postUrl = APIService.IDENTITY_SERVICE + requestURLS.LOGIN;
-    let headers: HeadersInit = {
-      "Content-Type": "application/json",
-    };
-
-    const responseJSON = yield fetch(postUrl, {
-      headers,
-      method: "POST",
-      body: JSON.stringify({ email, password }),
-    }).then((response: Response) => {
-      receivedResponse = response;
-      if (receivedResponse.ok) {
-        return response.json();
-      } else if (receivedResponse.status === 423) {
-        return response.json();
-      }
-      return response;
-    });
-
-    if (receivedResponse.status === 423) {
-      yield put({
-        type: actionTypes.UNLOCK_USER_REDIRECT,
-        payload: { email: email, message: responseJSON.message },
-      });
-      callback(responseTypes.REDIRECT, "/unlock");
-      return;
-    }
-    if (!receivedResponse.ok) {
-      throw responseJSON;
-    }
-
-    const getUrl = APIService.IDENTITY_SERVICE + requestURLS.GET_USER;
-    headers = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${responseJSON.token}`,
-    };
-
-    const userResponseJSON = yield fetch(getUrl, {
-      headers,
-      method: "GET",
-    }).then((response: Response) => {
+    const sessionUrl = APIService.IDENTITY_SERVICE + requestURLS.SESSION;
+    yield fetch(sessionUrl, { method: "GET" }).then((response: Response) => {
       receivedResponse = response;
       return response.json();
     });
-
     if (!receivedResponse.ok) {
-      throw responseJSON;
+      throw receivedResponse;
+    }
+
+    const getUrl = APIService.IDENTITY_SERVICE + requestURLS.GET_USER;
+    const userResponseJSON = yield fetch(getUrl, { method: "GET" }).then(
+      (response: Response) => {
+        receivedResponse = response;
+        return response.json();
+      },
+    );
+    if (!receivedResponse.ok) {
+      throw receivedResponse;
     }
 
     yield put({
       type: actionTypes.LOGGED_IN,
-      payload: { token: responseJSON.token, user: userResponseJSON },
+      payload: { token: GATEWAY_SESSION, user: userResponseJSON },
     });
-    callback(responseTypes.SUCCESS, responseJSON.data);
+    callback(responseTypes.SUCCESS, userResponseJSON.role);
   } catch (e) {
     yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    callback(responseTypes.FAILURE, INVALID_CREDS);
-  }
-}
-
-/**
- * Request for unlocking user
-
- * @payload {string} payload.email - User email
- * @payload {string} payload.code - User code received through mail
- * @payload {Function} payload.callback - Callback method
- */
-export function* unlock(action: MyAction): Generator<any, void, any> {
-  console.log("unlock action", action.payload);
-  const { email, code, callback } = action.payload;
-  let receivedResponse: Partial<Response> = {};
-  try {
-    yield put({ type: actionTypes.FETCHING_DATA });
-
-    const postUrl = APIService.IDENTITY_SERVICE + requestURLS.UNLOCK;
-    let headers: HeadersInit = {
-      "Content-Type": "application/json",
-    };
-
-    const responseJSON = yield fetch(postUrl, {
-      headers,
-      method: "POST",
-      body: JSON.stringify({ email, code }),
-    }).then((response: Response) => {
-      receivedResponse = response;
-      if (receivedResponse.ok) return response.json();
-      return response;
-    });
-
-    if (!receivedResponse.ok) {
-      throw responseJSON;
-    }
-
-    const getUrl = APIService.IDENTITY_SERVICE + requestURLS.GET_USER;
-    headers = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${responseJSON.token}`,
-    };
-
-    const userResponseJSON = yield fetch(getUrl, {
-      headers,
-      method: "GET",
-    }).then((response: Response) => {
-      receivedResponse = response;
-      return response.json();
-    });
-
-    if (!receivedResponse.ok) {
-      throw responseJSON;
-    }
-
-    yield put({
-      type: actionTypes.LOGGED_IN,
-      payload: { token: responseJSON.token, user: userResponseJSON },
-    });
-    callback(responseTypes.SUCCESS, responseJSON.data);
-  } catch (e) {
-    yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    callback(responseTypes.FAILURE, INVALID_CODE_CREDS);
-  }
-}
-
-/**
- * Request for new signup
-
- * @payload {string} payload.name - User name
- * @payload {string} payload.email - User email
- * @payload {string} payload.number - User number
- * @payload {string} payload.password - User password
- * @payload {Function} payload.callback - Callback method
- */
-export function* signUp(action: MyAction): Generator<any, void, any> {
-  const { name, email, number, password, callback } = action.payload;
-  let receivedResponse: Partial<Response> = {};
-  try {
-    yield put({ type: actionTypes.FETCHING_DATA });
-
-    const postUrl = APIService.IDENTITY_SERVICE + requestURLS.SIGNUP;
-    const headers = {
-      "Content-Type": "application/json",
-    };
-    // remove special chars from number
-    let cleanedNumber = number.replace(/[^0-9+]/g, "");
-    console.log("number", cleanedNumber);
-    const responseJSON = yield fetch(postUrl, {
-      headers,
-      method: "POST",
-      body: JSON.stringify({
-        name: name,
-        email: email,
-        number: cleanedNumber,
-        password: password,
-      }),
-    }).then((response: Response) => {
-      receivedResponse = response;
-      if (receivedResponse.ok) return response;
-      return response.json();
-    });
-
-    yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    if (receivedResponse.ok) callback(responseTypes.SUCCESS, SIGN_UP_SUCCESS);
-    else callback(responseTypes.FAILURE, responseJSON.message);
-  } catch (e) {
-    yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    callback(responseTypes.FAILURE, SIGN_UP_FAILED);
-  }
-}
-
-/**
- * Send OTP for forgot password
-
- * @payload {string} payload.email - User email
- * @payload {Function} payload.callback - Callback method
- */
-export function* forgotPassword(action: MyAction): Generator<any, void, any> {
-  const { email, callback } = action.payload;
-
-  let receivedResponse: Partial<Response> = {};
-  try {
-    yield put({ type: actionTypes.FETCHING_DATA });
-    const postUrl = APIService.IDENTITY_SERVICE + requestURLS.FORGOT_PASSWORD;
-    const headers = {
-      "Content-Type": "application/json",
-    };
-
-    const responseJSON = yield fetch(postUrl, {
-      headers,
-      method: "POST",
-      body: JSON.stringify({ email }),
-    }).then((response: Response) => {
-      receivedResponse = response;
-      if (receivedResponse.ok) return response;
-      return response.json();
-    });
-
-    yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    if (receivedResponse.ok) callback(responseTypes.SUCCESS, OTP_SENT);
-    else callback(responseTypes.FAILURE, responseJSON.message);
-  } catch (e) {
-    yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    callback(responseTypes.FAILURE, OTP_NOT_SENT);
-  }
-}
-
-/**
- * Verify OTP for forgot password
-
- * @payload {string} payload.email - User email
- * @payload {string} payload.otp - OTP received through mail
- * @payload {string} payload.password - New password
- * @payload {Function} payload.callback - Callback method
- */
-export function* verifyOTP(action: MyAction): Generator<any, void, any> {
-  const { email, otp, password, callback } = action.payload;
-
-  let receivedResponse: Partial<Response> = {};
-  try {
-    yield put({ type: actionTypes.FETCHING_DATA });
-    const postUrl = APIService.IDENTITY_SERVICE + requestURLS.VERIFY_OTP;
-    const headers = {
-      "Content-Type": "application/json",
-    };
-
-    const responseJSON = yield fetch(postUrl, {
-      headers,
-      method: "POST",
-      body: JSON.stringify({ email, otp, password }),
-    }).then((response: Response) => {
-      receivedResponse = response;
-      if (receivedResponse.ok) return response;
-      return response.json();
-    });
-
-    yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    if (receivedResponse.ok) callback(responseTypes.SUCCESS, OTP_VERIFIED);
-    else if (receivedResponse.status === 503)
-      callback(responseTypes.REDIRECT, responseJSON.message);
-    else callback(responseTypes.FAILURE, responseJSON.message);
-  } catch (e) {
-    yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    callback(responseTypes.FAILURE, OTP_NOT_VERIFIED);
+    callback(responseTypes.FAILURE, SESSION_FAILED);
   }
 }
 
@@ -546,10 +325,6 @@ export function* verifyToken(action: MyAction): Generator<any, void, any> {
 export function* userActionWatcher() {
   yield takeLatest(actionTypes.LOG_IN, logIn);
   yield takeLatest(actionTypes.VALIDATE_ACCESS_TOKEN, validateAccessToken);
-  yield takeLatest(actionTypes.UNLOCK_USER, unlock);
-  yield takeLatest(actionTypes.SIGN_UP, signUp);
-  yield takeLatest(actionTypes.VERIFY_OTP, verifyOTP);
-  yield takeLatest(actionTypes.FORGOT_PASSWORD, forgotPassword);
   yield takeLatest(actionTypes.RESET_PASSWORD, resetPassword);
   yield takeLatest(actionTypes.CHANGE_EMAIL, changeEmail);
   yield takeLatest(actionTypes.VERIFY_TOKEN, verifyToken);

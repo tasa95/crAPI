@@ -320,13 +320,6 @@ public class ProfileServiceImplTest {
     return videoForm;
   }
 
-  private LoginWithEmailToken getDummyLoginWithEmailToken() {
-    LoginWithEmailToken loginWithEmailToken = new LoginWithEmailToken();
-    loginWithEmailToken.setEmail("user@email.com");
-    loginWithEmailToken.setToken("dummyToken");
-    return loginWithEmailToken;
-  }
-
   private ChangeEmailRequest getDummyChangeEmailRequest() {
     ChangeEmailRequest changeEmailRequest = new ChangeEmailRequest();
     changeEmailRequest.setEmailToken("dummy token");
@@ -354,12 +347,6 @@ public class ProfileServiceImplTest {
     profileVideo.setId(1l);
     profileVideo.setVideo(new byte[] {1, 0, 1});
     return profileVideo;
-  }
-
-  private SignUpForm getDummySignUpForm() {
-    SignUpForm signUpForm = new SignUpForm(1l, "Name", "email@example.com", "9999999");
-    signUpForm.setPassword("myPass");
-    return signUpForm;
   }
 
   private UserDetails getDummyUserDetails() {

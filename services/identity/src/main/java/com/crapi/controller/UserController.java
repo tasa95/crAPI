@@ -14,7 +14,6 @@
 
 package com.crapi.controller;
 
-import com.crapi.config.JwtProvider;
 import com.crapi.constant.UserMessage;
 import com.crapi.model.CRAPIResponse;
 import com.crapi.model.DashboardResponse;
@@ -33,8 +32,6 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
 
   @Autowired UserService userService;
-
-  @Autowired JwtProvider tokenProvider;
 
   /**
    * @param request getting jwt token for user from request header

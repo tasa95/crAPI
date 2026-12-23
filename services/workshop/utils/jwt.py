@@ -11,27 +11,54 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Contains all the methods related to jwt token
+Authentication of the http requests by the identity the gateway sets.
+
+POC: login and logout are done by Keycloak through Kong (kong-oidc). There is
+no crAPI token any more: Kong keeps the tokens (backend for frontend) and only
+sends the identity upstream, in the header X-Userinfo (base64 of the userinfo
+JSON). Kong always erases this header when a client sends it, and crAPI
+publishes no port. The header is not signed (limit of the POC). The crAPI
+account is created by identity (GET /identity/api/auth/session).
 """
-import requests
-import jwt
+import base64
+import binascii
+import json
+import logging
 from functools import wraps
 from rest_framework import status
 from rest_framework.response import Response
-from django.conf import settings
 from utils import messages
 from crapi.user.models import User
-import urllib3
-import logging
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 logger = logging.getLogger()
 
 
+def gateway_email(request):
+    """
+    :param request: django request
+    :return: email of the gateway identity, or None when the header is
+        missing, unreadable, without email or with an unverified email
+    """
+    header = request.META.get("HTTP_X_USERINFO")
+    if not header:
+        return None
+    try:
+        user = json.loads(base64.b64decode(header.strip(), validate=True))
+    except (binascii.Error, ValueError):
+        logger.debug("unreadable gateway identity header")
+        return None
+    if not isinstance(user, dict) or user.get("email_verified") is not True:
+        return None
+    email = user.get("email")
+    if not isinstance(email, str) or not email.strip():
+        return None
+    return email.strip().lower()
+
+
 def jwt_auth_required(func):
     """
-    decorator for authorizing http requests
+    decorator for authorizing http requests (name kept from crAPI: there is no
+    JWT any more, the user comes from the gateway identity)
     :param func: view function of the api
     :return: a new view function which
         calls the actual view function if authorized
@@ -40,51 +67,26 @@ def jwt_auth_required(func):
 
     @wraps(func)
     def new_func(*args, **kwargs):
+        request = args[1]
+        email = gateway_email(request)
+        if email is None:
+            logger.debug("gateway identity not found in request header")
+            return Response(
+                {"message": messages.IDENTITY_REQUIRED},
+                status=status.HTTP_401_UNAUTHORIZED,
+                content_type="application/json",
+            )
         try:
-            request = args[1]
-            if (
-                "HTTP_AUTHORIZATION" in request.META
-                and request.META.get("HTTP_AUTHORIZATION")[0:7] == "Bearer "
-            ):
-                token = request.META.get("HTTP_AUTHORIZATION")[7:]
-                tokenJson = {"token": token}
-                identity_url = settings.IDENTITY_VERIFY
-                logger.debug(f"Identity url: {identity_url}, tokenJson: {tokenJson}")
-                token_verify_response = requests.post(
-                    identity_url, json=tokenJson, verify=False
-                )
-                logger.debug(
-                    f"Identity url: {identity_url}, token_verify_response: {token_verify_response}"
-                )
-                response_status_code = token_verify_response.status_code
-                if response_status_code == status.HTTP_200_OK:
-                    decoded = jwt.decode(token, options={"verify_signature": False})
-                    username = decoded["sub"]
-                    user = User.objects.get(email=username)
-                    # Add user object to the view function if authorized
-                    kwargs["user"] = user
-                    return func(*args, **kwargs)
-                logger.debug("JWT token verification failed")
-                return Response(
-                    {"message": messages.INVALID_TOKEN},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                    content_type="application/json",
-                )
-            logger.debug("JWT token not found in request header")
+            user = User.objects.get(email=email)
+        except User.DoesNotExist:
+            logger.debug("no crAPI account for the gateway identity")
             return Response(
-                {"message": messages.JWT_REQUIRED},
+                {"message": messages.INVALID_IDENTITY},
                 status=status.HTTP_401_UNAUTHORIZED,
                 content_type="application/json",
             )
-
-        except (jwt.exceptions.DecodeError, User.DoesNotExist) as e:
-            logger.debug(
-                f"JWT token verification failed with exception: {e}", exc_info=True
-            )
-            return Response(
-                {"message": messages.INVALID_TOKEN},
-                status=status.HTTP_401_UNAUTHORIZED,
-                content_type="application/json",
-            )
+        # Add user object to the view function if authorized
+        kwargs["user"] = user
+        return func(*args, **kwargs)
 
     return new_func

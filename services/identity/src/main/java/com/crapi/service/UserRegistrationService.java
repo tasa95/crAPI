@@ -14,13 +14,14 @@
 
 package com.crapi.service;
 
+import com.crapi.config.GatewayIdentity;
 import com.crapi.entity.User;
 import com.crapi.entity.UserDetails;
 import com.crapi.model.*;
 
 public interface UserRegistrationService {
 
-  CRAPIResponse registerUser(SignUpForm signUpRequest);
+  User provisionUser(GatewayIdentity identity);
 
   UserDetails createUserDetails(String name, User user);
 }

@@ -14,35 +14,28 @@
 
 package com.crapi.service.Impl;
 
-import com.crapi.config.JwtAuthTokenFilter;
-import com.crapi.config.JwtProvider;
-import com.crapi.constant.UserMessage;
+import com.crapi.config.GatewayIdentity;
 import com.crapi.entity.User;
 import com.crapi.entity.UserDetails;
 import com.crapi.entity.VehicleDetails;
 import com.crapi.enums.ERole;
 import com.crapi.exception.EntityNotFoundException;
-import com.crapi.model.SignUpForm;
-import com.crapi.repository.ChangeEmailRepository;
-import com.crapi.repository.ProfileVideoRepository;
 import com.crapi.repository.UserDetailsRepository;
 import com.crapi.repository.UserRepository;
 import com.crapi.service.VehicleService;
 import com.crapi.utils.SMTPMailServer;
-import org.apache.logging.log4j.core.Appender;
-import org.apache.logging.log4j.core.LogEvent;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import org.junit.Test;
 import org.junit.jupiter.api.Assertions;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.Spy;
 import org.mockito.junit.MockitoJUnitRunner;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @RunWith(MockitoJUnitRunner.class)
@@ -51,91 +44,74 @@ public class UserRegistrationServiceImplTest {
   @InjectMocks @Spy private UserRegistrationServiceImpl userRegistrationService;
   @Mock private PasswordEncoder encoder;
   @Mock private UserRepository userRepository;
-  @Mock private AuthenticationManager authenticationManager;
-  @Mock private JwtAuthTokenFilter jwtAuthTokenFilter;
-  @Mock private JwtProvider jwtProvider;
   @Mock private UserDetailsRepository userDetailsRepository;
   @Mock private VehicleService vehicleService;
   @Mock private SMTPMailServer smtpMailServer;
-  @Mock private ProfileVideoRepository profileVideoRepository;
-  @Mock private ChangeEmailRepository changeEmailRepository;
-  @Mock Appender appender;
-  @Captor ArgumentCaptor<LogEvent> logCaptor;
 
   @Test
-  public void registerUserReturnsNumberAlreadyExists() {
-    SignUpForm signUpForm = getDummySignUpForm();
-    String expectedMessage = UserMessage.NUMBER_ALREADY_REGISTERED + signUpForm.getNumber();
-    Mockito.when(userRepository.existsByNumber(signUpForm.getNumber())).thenReturn(true);
-    Assertions.assertEquals(
-        userRegistrationService.registerUser(signUpForm).getMessage(), expectedMessage);
-    Mockito.verify(userRepository, Mockito.times(1)).existsByNumber(Mockito.any());
-    Mockito.verify(userRepository, Mockito.times(0)).existsByEmail(Mockito.any());
+  public void provisionUserReturnsTheExistingAccount() {
+    User user = getDummyUser();
+    Mockito.when(userRepository.findByEmail("alice@example.test")).thenReturn(user);
+    Assertions.assertSame(user, userRegistrationService.provisionUser(identity()));
+    Mockito.verify(userRepository, Mockito.never()).save(Mockito.any(User.class));
+    Mockito.verify(smtpMailServer, Mockito.never())
+        .sendMail(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
   }
 
   @Test
-  public void registerUserReturnsEmailAlreadyExists() {
-    SignUpForm signUpForm = getDummySignUpForm();
-    String expectedMessage = UserMessage.EMAIL_ALREADY_REGISTERED + signUpForm.getEmail();
-    Mockito.when(userRepository.existsByNumber(signUpForm.getNumber())).thenReturn(false);
-    Mockito.when(userRepository.existsByEmail(signUpForm.getEmail())).thenReturn(true);
-    Assertions.assertEquals(
-        userRegistrationService.registerUser(signUpForm).getMessage(), expectedMessage);
-    Mockito.verify(userRepository, Mockito.times(1)).existsByNumber(Mockito.any());
-    Mockito.verify(userRepository, Mockito.times(1)).existsByEmail(Mockito.any());
+  public void provisionUserCreatesAccountDetailsVehicleAndMail() {
+    Mockito.when(userRepository.findByEmail("alice@example.test")).thenReturn(null);
+    Mockito.when(userRepository.existsByNumber(Mockito.anyString())).thenReturn(false);
+    Mockito.when(encoder.encode(Mockito.anyString())).thenReturn("EncodedString");
+    Mockito.when(userRepository.save(Mockito.any(User.class))).thenAnswer(a -> a.getArgument(0));
+    Mockito.when(vehicleService.createVehicle()).thenReturn(new VehicleDetails());
+
+    User user = userRegistrationService.provisionUser(identity());
+
+    Assertions.assertEquals("alice@example.test", user.getEmail());
+    Assertions.assertEquals(ERole.ROLE_USER, user.getRole());
+    Assertions.assertEquals(10, user.getNumber().length());
+    ArgumentCaptor<UserDetails> details = ArgumentCaptor.forClass(UserDetails.class);
+    Mockito.verify(userDetailsRepository).save(details.capture());
+    Assertions.assertEquals("Alice", details.getValue().getName());
+    Mockito.verify(smtpMailServer, Mockito.times(1))
+        .sendMail(Mockito.eq("alice@example.test"), Mockito.anyString(), Mockito.anyString());
+  }
+
+  @Test
+  public void provisionUserSkipsATakenPhoneNumber() {
+    Mockito.when(userRepository.findByEmail(Mockito.anyString())).thenReturn(null);
+    Mockito.when(userRepository.existsByNumber(Mockito.anyString())).thenReturn(true, false);
+    Mockito.when(encoder.encode(Mockito.anyString())).thenReturn("EncodedString");
+    Mockito.when(userRepository.save(Mockito.any(User.class))).thenAnswer(a -> a.getArgument(0));
+    Mockito.when(vehicleService.createVehicle()).thenReturn(new VehicleDetails());
+    userRegistrationService.provisionUser(identity());
+    Mockito.verify(userRepository, Mockito.times(2)).existsByNumber(Mockito.anyString());
   }
 
   @Test(expected = EntityNotFoundException.class)
-  public void registerUserFailsNotAbleToCreateVehicleDetails() {
-    SignUpForm signUpForm = getDummySignUpForm();
-    User user = getDummyUser();
-    Mockito.when(userRepository.existsByNumber(signUpForm.getNumber())).thenReturn(false);
-    Mockito.when(userRepository.existsByEmail(signUpForm.getEmail())).thenReturn(false);
+  public void provisionUserFailsWithoutVehicle() {
+    Mockito.when(userRepository.findByEmail(Mockito.anyString())).thenReturn(null);
+    Mockito.when(userRepository.existsByNumber(Mockito.anyString())).thenReturn(false);
     Mockito.when(encoder.encode(Mockito.anyString())).thenReturn("EncodedString");
-    Mockito.when(userRepository.save(Mockito.any(User.class))).thenReturn(user);
-    Mockito.when(userDetailsRepository.save(Mockito.any(UserDetails.class)))
-        .thenReturn(getDummyUserDetails());
+    Mockito.when(userRepository.save(Mockito.any(User.class))).thenAnswer(a -> a.getArgument(0));
     Mockito.when(vehicleService.createVehicle()).thenReturn(null);
-    userRegistrationService.registerUser(signUpForm);
+    userRegistrationService.provisionUser(identity());
   }
 
-  @Test
-  public void registerUserSuccessFull() {
-    SignUpForm signUpForm = getDummySignUpForm();
-    User user = getDummyUser();
-    Mockito.when(userRepository.existsByNumber(signUpForm.getNumber())).thenReturn(false);
-    Mockito.when(userRepository.existsByEmail(signUpForm.getEmail())).thenReturn(false);
-    Mockito.when(encoder.encode(Mockito.anyString())).thenReturn("EncodedString");
-    Mockito.when(userRepository.save(Mockito.any(User.class))).thenReturn(user);
-    Mockito.when(userDetailsRepository.save(Mockito.any(UserDetails.class)))
-        .thenReturn(getDummyUserDetails());
-    Mockito.when(vehicleService.createVehicle()).thenReturn(new VehicleDetails());
-    Mockito.doNothing()
-        .when(smtpMailServer)
-        .sendMail(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
-    Assertions.assertEquals(
-        userRegistrationService.registerUser(signUpForm).getStatus(), HttpStatus.OK.value());
-    Mockito.verify(smtpMailServer, Mockito.times(1))
-        .sendMail(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
-  }
-
-  private SignUpForm getDummySignUpForm() {
-    SignUpForm signUpForm = new SignUpForm(1l, "Name", "email@example.com", "9999999");
-    signUpForm.setPassword("myPass");
-    return signUpForm;
-  }
-
-  private UserDetails getDummyUserDetails() {
-    UserDetails userDetails = new UserDetails();
-    userDetails.setUser(getDummyUser());
-    userDetails.setAvailable_credit(200.89);
-    userDetails.setName("User1 Details");
-    userDetails.setPicture(new byte[] {0, 1, 0});
-    return userDetails;
+  private GatewayIdentity identity() {
+    String json =
+        "{\"sub\":\"0b6e1c7e-1111-4c5e-9a3b-2f3c4d5e6f70\",\"email\":\"Alice@example.test\","
+            + "\"email_verified\":true,\"name\":\"Alice\",\"preferred_username\":\"alice\"}";
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.addHeader(
+        GatewayIdentity.HEADER,
+        Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8)));
+    return GatewayIdentity.fromRequest(request);
   }
 
   private User getDummyUser() {
-    User user = new User("email@example.com", "9798789212", "Pass", ERole.ROLE_USER);
+    User user = new User("alice@example.test", "9798789212", "Pass", ERole.ROLE_USER);
     user.setId(1l);
     return user;
   }

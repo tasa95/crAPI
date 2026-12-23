@@ -15,90 +15,61 @@
 package auth
 
 import (
-	"bytes"
-	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 
 	"crapi.proj/goservice/api/models"
-	"crapi.proj/goservice/api/utils"
-	jwt "github.com/dgrijalva/jwt-go"
 	"github.com/jinzhu/gorm"
 )
 
-type Token struct {
-	Token string `json:"token"`
+// GatewayIdentityHeader is set by the gateway (POC: Kong + kong-oidc): base64
+// of the userinfo JSON of the Keycloak user. There is no crAPI token any more:
+// Kong keeps the tokens (backend for frontend). Kong always erases this header
+// when a client sends it, and crAPI publishes no port. Not signed (limit of
+// the POC).
+const GatewayIdentityHeader = "X-Userinfo"
+
+type gatewayUser struct {
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
 }
 
-// ExtractToken return token from Authorization Bearer
-func ExtractToken(r *http.Request) string {
-	keys := r.URL.Query()
-	token := keys.Get("token")
-	if token != "" {
-		return token
+// GatewayEmail returns the email of the gateway identity, or an error when
+// the header is missing, unreadable, without email or with an unverified email.
+func GatewayEmail(r *http.Request) (string, error) {
+	header := strings.TrimSpace(r.Header.Get(GatewayIdentityHeader))
+	if header == "" {
+		return "", errors.New("no gateway identity")
 	}
-	bearerToken := r.Header.Get("Authorization")
-	if len(strings.Split(bearerToken, " ")) == 2 {
-		return strings.Split(bearerToken, " ")[1]
+	raw, err := base64.StdEncoding.DecodeString(header)
+	if err != nil {
+		return "", errors.New("unreadable gateway identity")
 	}
-	return ""
+	var user gatewayUser
+	if err := json.Unmarshal(raw, &user); err != nil {
+		return "", errors.New("unreadable gateway identity")
+	}
+	email := strings.ToLower(strings.TrimSpace(user.Email))
+	if email == "" || !user.EmailVerified {
+		return "", errors.New("gateway identity without a verified email")
+	}
+	return email, nil
 }
 
-// ExtractTokenID Verify token either it's valid or not.
-// If token is valid we extract username from token Claims.
-// Then check that username in postgres database.
+// ExtractTokenID (name kept from crAPI) checks the gateway identity, then that
+// its email has a crAPI account (FindAuthorByEmail also sets the current author).
 func ExtractTokenID(r *http.Request, db *gorm.DB) (uint32, error) {
-	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-	tokenVerifyURL := fmt.Sprintf("http://%s/identity/api/auth/verify", os.Getenv("IDENTITY_SERVICE"))
-	tls_enabled, is_tls := os.LookupEnv("TLS_ENABLED")
-	if is_tls && utils.IsTrue(tls_enabled) {
-		tokenVerifyURL = fmt.Sprintf("https://%s/identity/api/auth/verify", os.Getenv("IDENTITY_SERVICE"))
-	}
-	tokenString := ExtractToken(r)
-	tokenJSON, err := json.Marshal(Token{Token: tokenString})
+	email, err := GatewayEmail(r)
 	if err != nil {
 		log.Println(err)
-		return 0, err
+		return 0, errors.New("Unauthorized")
 	}
-
-	resp, err := http.Post(tokenVerifyURL, "application/json", bytes.NewBuffer(tokenJSON))
-	if err != nil {
-		log.Println(err)
-		return 0, err
-	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			log.Println("Error closing response body:", err)
-		}
-	}()
-
-	tokenValid := resp.StatusCode == 200
-	token, _, err := new(jwt.Parser).ParseUnverified(tokenString, jwt.MapClaims{})
-	if err != nil {
-		log.Println(err)
-		return 0, err
-	}
-	claims, ok := token.Claims.(jwt.MapClaims)
-
-	if ok && tokenValid {
-		name := claims["sub"]
-		if name != nil {
-			//converting name interface to string
-			email := fmt.Sprintf("%v", name)
-			// checking username in postgres databse.
-			err := CheckTokenInDB(email, db)
-			return 0, err
-		}
-		var uid uint32
-		return uint32(uid), nil
-	}
-
-	return 0, errors.New("Unauthorized")
+	return 0, CheckTokenInDB(email, db)
 }
 
 // CheckTokenInDB call FindUserByEmail and check that email in postgres database
@@ -127,5 +98,3 @@ func Pretty(data interface{}) {
 
 	log.Println(string(b))
 }
-
-//

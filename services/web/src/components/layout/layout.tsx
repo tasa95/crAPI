@@ -21,9 +21,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout, Spin } from "antd";
 import { connect, ConnectedProps } from "react-redux";
 import LoginContainer from "../../containers/login/login";
-import SignupContainer from "../../containers/signup/signup";
 import NavBar from "../navBar/navBar";
-import ForgotPassword from "../forgotPassword/forgotPassword";
 import ResetPasswordContainer from "../../containers/resetPassword/resetPassword";
 import DashboardContainer from "../../containers/dashboard/dashboard";
 import MechanicDashboardContainer from "../../containers/mechanicDashboard/mechanicDashboard";
@@ -36,7 +34,6 @@ import ShopContainer from "../../containers/shop/shop";
 import PastOrdersContainer from "../../containers/pastOrders/pastOrders";
 import OrderContainer from "../../containers/order/order";
 import ForumContainer from "../../containers/forum/forum";
-import UnlockContainer from "../../containers/unlock/unlock";
 import NewPostContainer from "../../containers/newPost/newPost";
 import PostContainer from "../../containers/post/post";
 import VehicleServiceDashboardContainer from "../../containers/vehicleServiceDashboard/vehicleServiceDashboard";
@@ -186,33 +183,6 @@ const StyledComp: React.FC<PropsFromRedux> = (props) => {
               element={
                 <BeforeLogin
                   component={LoginContainer}
-                  isLoggedIn={props.isLoggedIn}
-                />
-              }
-            />
-            <Route
-              path="/unlock"
-              element={
-                <BeforeLogin
-                  component={UnlockContainer}
-                  isLoggedIn={props.isLoggedIn}
-                />
-              }
-            />
-            <Route
-              path="/signup"
-              element={
-                <BeforeLogin
-                  component={SignupContainer}
-                  isLoggedIn={props.isLoggedIn}
-                />
-              }
-            />
-            <Route
-              path="/forgot-password"
-              element={
-                <BeforeLogin
-                  component={ForgotPassword}
                   isLoggedIn={props.isLoggedIn}
                 />
               }
