@@ -6,10 +6,8 @@ PUSH=${PUSH:-false}
 ALL_IMAGES=(
   "crapi/crapi-identity"
   "crapi/crapi-workshop"
-  "crapi/crapi-chatbot"
   "crapi/crapi-community"
   "crapi/crapi-web"
-  "crapi/gateway-service"
   "crapi/mailhog"
 )
 

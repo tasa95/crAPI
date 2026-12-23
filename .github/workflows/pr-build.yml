@@ -98,17 +98,6 @@ jobs:
           cache-from: type=gha,scope=workshop-service
           cache-to: type=gha,mode=max,scope=workshop-service
 
-      - name: Build crapi-chatbot image
-        uses: docker/build-push-action@v3
-        with:
-            context: ./services/chatbot
-            tags: crapi/crapi-chatbot:${{ env.TAG_LATEST }},crapi/crapi-chatbot:${{ env.TAG_NAME }}
-            push: false
-            load: true
-            platforms: linux/amd64
-            cache-from: type=gha,scope==chatbot-service
-            cache-to: type=gha,mode=max,scope=chatbot-service
-
       - name: Build crapi-community image
         uses: docker/build-push-action@v3
         with:
@@ -130,17 +119,6 @@ jobs:
           platforms: linux/amd64
           cache-from: type=gha,scope=web-service
           cache-to: type=gha,mode=max,scope=web-service
-
-      - name: Build gateway-service image
-        uses: docker/build-push-action@v3
-        with:
-          context: ./services/gateway-service
-          tags: crapi/gateway-service:${{ env.TAG_LATEST }},crapi/gateway-service:${{ env.TAG_NAME }}
-          push: false
-          load: true
-          platforms: linux/amd64
-          cache-from: type=gha,scope=gateway-service
-          cache-to: type=gha,mode=max,scope=gateway-service
 
       - name: Build mailhog image
         uses: docker/build-push-action@v3

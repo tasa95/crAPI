@@ -86,16 +86,6 @@ jobs:
           cache-from: type=gha,scope=workshop-service
           cache-to: type=gha,mode=max,scope=workshop-service
 
-      - name: Build crapi-chatbot all platforms and push to Docker Hub
-        uses: docker/build-push-action@v3
-        with:
-            context: ./services/chatbot
-            tags: crapi/crapi-chatbot:${{ env.TAG_NAME }}-${{ matrix.arch_alias }}
-            platforms: ${{ matrix.platform }}
-            push: true
-            cache-from: type=gha,scope=chatbot-service
-            cache-to: type=gha,mode=max,scope=chatbot-service
-
       - name: Build crapi-community all platforms and push to Docker Hub
         uses: docker/build-push-action@v3
         with:
@@ -115,16 +105,6 @@ jobs:
           push: true
           cache-from: type=gha,scope=web-service
           cache-to: type=gha,mode=max,scope=web-service
-
-      - name: Build gateway-service all platforms and push to Docker Hub
-        uses: docker/build-push-action@v3
-        with:
-          context: ./services/gateway-service
-          tags: crapi/gateway-service:${{ env.TAG_NAME }}-${{ matrix.arch_alias }}
-          platforms: ${{ matrix.platform }}
-          push: true
-          cache-from: type=gha,scope=gateway-service
-          cache-to: type=gha,mode=max,scope=gateway-service
 
       - name: Build mailhog all platforms and push to Docker Hub
         uses: docker/build-push-action@v3
@@ -174,16 +154,6 @@ jobs:
               crapi/crapi-workshop:${{ env.TAG_NAME }}
             push: true
 
-      - name: Create and push manifest images for crapi-chatbot
-        uses: Noelware/docker-manifest-action@v1
-        with:
-            inputs: |
-              crapi/crapi-chatbot:${{ env.TAG_NAME }}-amd64
-              crapi/crapi-chatbot:${{ env.TAG_NAME }}-arm64
-            outputs: |
-              crapi/crapi-chatbot:${{ env.TAG_NAME }}
-            push: true
-
       - name: Create and push manifest images for crapi-community
         uses: Noelware/docker-manifest-action@v1
         with:
@@ -202,16 +172,6 @@ jobs:
               crapi/crapi-web:${{ env.TAG_NAME }}-arm64
             outputs: |
               crapi/crapi-web:${{ env.TAG_NAME }}
-            push: true
-
-      - name: Create and push manifest images for gateway-service
-        uses: Noelware/docker-manifest-action@v1
-        with:
-            inputs: |
-              crapi/gateway-service:${{ env.TAG_NAME }}-amd64
-              crapi/gateway-service:${{ env.TAG_NAME }}-arm64
-            outputs: |
-              crapi/gateway-service:${{ env.TAG_NAME }}
             push: true
 
       - name: Create and push manifest images for mailhog
