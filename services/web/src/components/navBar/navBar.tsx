@@ -28,6 +28,7 @@ import type { MenuProps } from "antd";
 import { useNavigate } from "react-router-dom";
 import { connect, ConnectedProps } from "react-redux";
 import { logOutUserAction } from "../../actions/userActions";
+import { endGatewaySession } from "../../gatewaySession";
 import defaultProficPic from "../../assets/default_profile_pic.png";
 
 const { Header } = Layout;
@@ -68,7 +69,7 @@ const Navbar: React.FC<NavbarProps> = (props) => {
       },
     });
     localStorage.clear();
-    window.location.assign("/logout");
+    endGatewaySession();
   };
 
   const takeNavigationAction = (input: { key: string }) => {

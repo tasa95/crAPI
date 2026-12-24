@@ -21,6 +21,10 @@ import { logInUserAction } from "../../actions/userActions";
 import responseTypes from "../../constants/responseTypes";
 import roleTypes from "../../constants/roleTypes";
 import { useNavigate } from "react-router-dom";
+import {
+  gatewaySessionOpened,
+  renewGatewaySession,
+} from "../../gatewaySession";
 
 // POC: opens the crAPI session from the gateway session (Keycloak), no form.
 const LoginContainer = (props) => {
@@ -34,12 +38,13 @@ const LoginContainer = (props) => {
     logInUser({
       callback: (res, data) => {
         if (res === responseTypes.SUCCESS) {
+          gatewaySessionOpened();
           navigate(
             data === roleTypes.ROLE_MECHANIC
               ? "/mechanic-dashboard"
               : "/dashboard",
           );
-        } else {
+        } else if (res !== responseTypes.REDIRECT || !renewGatewaySession()) {
           setHasErrored(true);
           setErrorMessage(data);
         }

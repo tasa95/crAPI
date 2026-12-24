@@ -109,7 +109,13 @@ export function* logIn(action: MyAction): Generator<any, void, any> {
     callback(responseTypes.SUCCESS, userResponseJSON.role);
   } catch (e) {
     yield put({ type: actionTypes.FETCHED_DATA, payload: receivedResponse });
-    callback(responseTypes.FAILURE, SESSION_FAILED);
+    // 401: no gateway session, the user must go through Keycloak again.
+    callback(
+      receivedResponse.status === 401
+        ? responseTypes.REDIRECT
+        : responseTypes.FAILURE,
+      SESSION_FAILED,
+    );
   }
 }
 

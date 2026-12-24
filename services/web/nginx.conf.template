@@ -110,6 +110,9 @@ server {
   }
 
   location / {
+    # POC: a page reused from the browser cache never reaches the gateway, which
+    # then cannot redirect to Keycloak (after a logout, for instance).
+    add_header Cache-Control "no-store";
     set $fallback_file /index.html;
     if ($http_accept !~ text/html) {
         set $fallback_file =404;
@@ -227,6 +230,9 @@ server {
   }
 
   location / {
+    # POC: a page reused from the browser cache never reaches the gateway, which
+    # then cannot redirect to Keycloak (after a logout, for instance).
+    add_header Cache-Control "no-store";
     set $fallback_file /index.html;
     if ($http_accept !~ text/html) {
         set $fallback_file =404;
